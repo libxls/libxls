@@ -821,6 +821,8 @@ static ssize_t read_MSAT_body(OLE2 *ole2, DWORD sectorOffset, DWORD sectorCount)
     DWORD sid = ole2->difstart;
     ssize_t bytes_read = 0, total_bytes_read = 0;
     DWORD sectorNum = sectorOffset;
+    DWORD difatSectorNum = 0;
+    DWORD sectorNumStart;
 
     DWORD *sector = ole_malloc(ole2->lsector);
     if (sector == NULL)
@@ -829,6 +831,12 @@ static ssize_t read_MSAT_body(OLE2 *ole2, DWORD sectorOffset, DWORD sectorCount)
     while (sid != ENDOFCHAIN && sid != FREESECT) // FREESECT only here due to an actual file that requires it (old Apple Numbers bug)
     {
         int posInSector;
+        if (difatSectorNum >= ole2->cdif) {
+            total_bytes_read = -1;
+            goto cleanup;
+        }
+        difatSectorNum++;
+        sectorNumStart = sectorNum;
         // read MSAT sector
         if ((bytes_read = sector_read(ole2, sector, ole2->lsector, sid)) == -1) {
             total_bytes_read = -1;
@@ -859,6 +867,11 @@ static ssize_t read_MSAT_body(OLE2 *ole2, DWORD sectorOffset, DWORD sectorCount)
                 total_bytes_read += bytes_read;
                 sectorNum++;
             }
+        }
+        if (sectorNum == sectorNumStart &&
+                sector[posInSector] != ENDOFCHAIN && sector[posInSector] != FREESECT) {
+            total_bytes_read = -1;
+            goto cleanup;
         }
         if (sid == sector[posInSector]) {
             if (xls_debug) fprintf(stderr, "Error: Loop detected in sector #%d\n", sid);
