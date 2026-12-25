@@ -181,7 +181,13 @@ ssize_t ole2_read(void* buf, size_t size, size_t count, OLE2Stream* olest)
     size_t didReadCount=0;
     size_t totalReadCount;
 
-	totalReadCount=size*count;
+    if (olest == NULL || olest->ole == NULL)
+        return -1;
+
+    if (size != 0 && count > SIZE_MAX / size)
+        return -1;
+
+    totalReadCount = size * count;
     if (buf && totalReadCount > 0) {
         memset(buf, 0, totalReadCount);
     }
@@ -191,10 +197,18 @@ ssize_t ole2_read(void* buf, size_t size, size_t count, OLE2Stream* olest)
 
     if ((long)olest->size>=0 && !olest->sfat)	// directory is -1
     {
-		size_t rem;
-		rem = olest->size - (olest->cfat*olest->ole->lsector+olest->pos);		
-        totalReadCount = rem<totalReadCount?rem:totalReadCount;
-        if (rem<=0) olest->eof=1;
+		size_t cur_pos;
+		if (olest->ole->lsector != 0 && olest->cfat > SIZE_MAX / olest->ole->lsector) {
+			olest->eof = 1;
+			return 0;
+		}
+		cur_pos = olest->cfat * olest->ole->lsector + olest->pos;
+		if (cur_pos < olest->pos || cur_pos >= olest->size) {
+			olest->eof = 1;
+			return 0;
+		}
+		size_t rem = olest->size - cur_pos;
+		totalReadCount = rem<totalReadCount?rem:totalReadCount;
 
 		// printf("  rem=%ld olest->size=%d - subfunc=%d\n", rem, olest->size, (olest->cfat*olest->ole->lsector+olest->pos) );
 		//printf("  totalReadCount=%d (rem=%d size*count=%ld)\n", totalReadCount, rem, size*count);
@@ -286,7 +300,11 @@ OLE2Stream* ole2_sopen(OLE2* ole,DWORD start, size_t size)
         }
     }
 
-    if (ole2_bufread(olest) == -1) {
+    if (start == ENDOFCHAIN) {
+        olest->cfat = 0;
+        olest->pos = 0;
+        olest->eof = 1;
+    } else if (ole2_bufread(olest) == -1) {
         success = 0;
         goto cleanup;
     }
@@ -304,55 +322,52 @@ cleanup:
 // Move in stream
 int ole2_seek(OLE2Stream* olest,DWORD ofs)
 {
+    DWORD sector_size;
+    DWORD quot, rem, i;
 #ifdef OLE_DEBUG
     fprintf(stderr, "SEEK %x\n", ofs);
 #endif
+    if (olest == NULL || olest->ole == NULL)
+        return -1;
+    if ((long)olest->size >= 0 && (size_t)ofs >= olest->size)
+        return -1;
+
+    sector_size = olest->sfat ? olest->ole->lssector : olest->ole->lsector;
+    if (sector_size == 0)
+        return -1;
+
+    quot = ofs / sector_size;
+    rem = ofs % sector_size;
+    olest->fatpos = olest->start;
+
 	if(olest->sfat) {
-		ldiv_t div_rez=ldiv(ofs,olest->ole->lssector);
-		int i;
-		olest->fatpos=olest->start;
-
-        if (div_rez.quot!=0)
-        {
-            for (i=0;i<div_rez.quot;i++) {
-                if (olest->fatpos >= olest->ole->SSecIDCount)
-                    return -1;
-                olest->fatpos=xlsIntVal(olest->ole->SSecID[olest->fatpos]);
-            }
+        for (i = 0; i < quot; i++) {
+            if (olest->fatpos >= olest->ole->SSecIDCount)
+                return -1;
+            olest->fatpos = xlsIntVal(olest->ole->SSecID[olest->fatpos]);
         }
-
+        if ((DWORD)olest->fatpos == ENDOFCHAIN)
+            return -1;
         if (ole2_bufread(olest) == -1)
             return -1;
-
-        olest->pos=div_rez.rem;
-        olest->eof=0;
-        olest->cfat=div_rez.quot;
-		//printf("%i=%i %i\n",ofs,div_rez.quot,div_rez.rem);
 	} else {
-		ldiv_t div_rez=ldiv(ofs,olest->ole->lsector);
-		int i;
 #ifdef OLE_DEBUG
         fprintf(stderr, "seeking fatpos%lu start %u\n", olest->fatpos, olest->start);
 #endif
-		olest->fatpos=olest->start;
-
-        if (div_rez.quot!=0)
-        {
-            for (i=0;i<div_rez.quot;i++) {
-                if (!ole2_validate_sector(olest->fatpos, olest->ole))
-                    return -1;
-                olest->fatpos=xlsIntVal(olest->ole->SecID[olest->fatpos]);
-            }
+        for (i = 0; i < quot; i++) {
+            if (!ole2_validate_sector(olest->fatpos, olest->ole))
+                return -1;
+            olest->fatpos = xlsIntVal(olest->ole->SecID[olest->fatpos]);
         }
-
+        if ((DWORD)olest->fatpos == ENDOFCHAIN)
+            return -1;
         if (ole2_bufread(olest) == -1)
             return -1;
-
-		olest->pos=div_rez.rem;
-		olest->eof=0;
-		olest->cfat=div_rez.quot;
-		//printf("%i=%i %i\n",ofs,div_rez.quot,div_rez.rem);
 	}
+
+    olest->pos = rem;
+    olest->eof = 0;
+    olest->cfat = quot;
     return 0;
 }
 
@@ -770,13 +785,17 @@ void ole2_fclose(OLE2Stream* ole2st)
 // Return offset in bytes of a sector from its sid
 static size_t sector_pos(OLE2* ole2, DWORD sid)
 {
-    return 512 + sid * ole2->lsector;
+    return 512 + (size_t)sid * (size_t)ole2->lsector;
 }
 // Read one sector from its sid
 static ssize_t sector_read(OLE2* ole2, void *buffer, size_t buffer_len, DWORD sid)
 {
 	size_t num;
 	size_t seeked;
+
+	if (ole2->lsector == 0 || (size_t)sid > (SIZE_MAX - 512) / (size_t)ole2->lsector) {
+		return -1;
+	}
 
 	if ((seeked = ole2_fseek(ole2, sector_pos(ole2, sid))) != 0) {
 		if (xls_debug) fprintf(stderr, "Error: wanted to seek to sector %u (0x%x) loc=%u\n", sid, sid,
@@ -935,7 +954,7 @@ static ssize_t read_MSAT(OLE2* ole2, OLE2Header* oleh)
 {
     // reconstitution of the MSAT
     DWORD count = ole2->cfat;
-    if(count == 0 || count > (1 << 24)) {
+    if(count == 0 || ole2->lsector == 0 || count > (1u << 24) / ole2->lsector) {
         if (xls_debug) fprintf(stderr, "Error: MSAT count %u out-of-bounds\n", count);
         return -1;
     }
@@ -943,7 +962,7 @@ static ssize_t read_MSAT(OLE2* ole2, OLE2Header* oleh)
     ssize_t total_bytes_read = 0;
     ssize_t bytes_read = 0;
 
-    ole2->SecIDCount = count*ole2->lsector/4;
+    ole2->SecIDCount = (DWORD)(((size_t)count * (size_t)ole2->lsector) / sizeof(DWORD));
     if ((ole2->SecID = ole_malloc(ole2->SecIDCount * sizeof(DWORD))) == NULL) {
         total_bytes_read = -1;
         goto cleanup;
