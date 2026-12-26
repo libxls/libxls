@@ -33,13 +33,16 @@
  *
  */
 
+#ifndef LIBXLS_XLSREADER_H
+#define LIBXLS_XLSREADER_H
+
 #include <string>
 #include <limits>
 #include <stdexcept>
 
 // Inside namespace xls:
 
-#include "../include/xls.h"
+#include <xls.h>
 
 
 #ifndef UINT32_MAX
@@ -168,3 +171,5 @@ namespace xls
 		{;}
 	};
 }
+
+#endif
