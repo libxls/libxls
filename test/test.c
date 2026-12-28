@@ -154,5 +154,26 @@ int main(int argc, char *argv[])
     free(css);
     xls_close_WB(pWB);
 
+    /* Regression test for dense-table memory amplification:
+     * test2_dense_table.xls is test2.xls with one ROW record claiming
+     * row 65535 and last column 256.  Parsing it must fail cleanly
+     * instead of allocating and initializing the full 65536 x 256
+     * cell table (hundreds of MiB) from a 35 KiB file. */
+    snprintf(path, sizeof(path), "%s/test/files/test2_dense_table.xls", srcdir ? srcdir : ".");
+    pWB=xls_open_file(path, "UTF-8", &code);
+    if (pWB == NULL) {
+        fprintf(stderr, "Unable to open %s: %s\n", path, xls_getError(code));
+        return 1;
+    }
+    pWS=xls_getWorkSheet(pWB,0);
+    if(!pWS) return 1;
+    if ((code = xls_parseWorkSheet(pWS)) != LIBXLS_ERROR_MALLOC) {
+        fprintf(stderr, "Expected allocation-budget error for %s, got %s\n",
+                path, xls_getError(code));
+        return 1;
+    }
+    xls_close_WS(pWS);
+    xls_close_WB(pWB);
+
     return 0;
 }

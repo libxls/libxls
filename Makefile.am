@@ -65,7 +65,7 @@ endif
 
 TESTS = test_libxls
 
-EXTRA_DIST = README.md LICENSE test/files/test2.xls test/files/test2_empty_ministream.xls test/files/many_styles.xls
+EXTRA_DIST = README.md LICENSE test/files/test2.xls test/files/test2_empty_ministream.xls test/files/many_styles.xls test/files/test2_dense_table.xls
 
 distclean-local:
 	-rm -f $(builddir)/test.htm
