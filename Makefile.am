@@ -1,12 +1,12 @@
 ## Process this file with automake to create Makefile.in.
 AUTOMAKE_OPTIONS = foreign dist-zip
 
-includedir = $(prefix)
+AM_CPPFLAGS = -I$(top_srcdir)/include
 
-AM_CPPFLAGS = -Iinclude
+include_HEADERS = include/xls.h
 
-nobase_include_HEADERS = \
-	include/xls.h \
+libxlsincludedir = $(includedir)/libxls
+libxlsinclude_HEADERS = \
 	include/libxls/brdb.c.h	\
 	include/libxls/brdb.h \
 	include/libxls/endian.h	\
@@ -18,7 +18,6 @@ nobase_include_HEADERS = \
 
 bin_PROGRAMS = xls2csv
 noinst_PROGRAMS = test_libxls test2_libxls
-noinst_HEADERS = cplusplus/XlsReader.h
 check_PROGRAMS = test_libxls test2_libxls
 
 if HAVE_CXX11
@@ -59,8 +58,19 @@ test2_libxls_SOURCES = test/test2.c
 test2_libxls_LDADD = libxlsreader.la
 
 if HAVE_CXX11
-test_cpp_SOURCES = cplusplus/main.cpp cplusplus/XlsReader.cpp
-test_cpp_LDADD = libxlsreader.la
+libxlsinclude_HEADERS += cplusplus/XlsReader.h
+pkgconfig_DATA += libxls-cpp.pc
+lib_LTLIBRARIES += libxlsreader_cpp.la
+
+libxlsreader_cpp_la_SOURCES = cplusplus/XlsReader.cpp
+libxlsreader_cpp_la_LIBADD = libxlsreader.la
+libxlsreader_cpp_la_LDFLAGS = -version-info 0:0:0 @EXTRA_LDFLAGS@
+
+test_cpp_SOURCES = cplusplus/main.cpp
+test_cpp_LDADD = libxlsreader_cpp.la
+
+check-local: test_cpp$(EXEEXT)
+	./test_cpp$(EXEEXT) "$(srcdir)/test/files/test2.xls" > /dev/null
 endif
 
 TESTS = test_libxls

@@ -40,7 +40,7 @@ AX_CXX_COMPILE_STDCXX_11([], [optional])
 
 AS_IF([test "x$HAVE_CXX11" != x1], [
     AC_MSG_NOTICE([---])
-    AC_MSG_NOTICE([No C++11 support, will skip C++ tests.])
+    AC_MSG_NOTICE([No C++11 support, will skip the C++ wrapper and tests.])
     AC_MSG_NOTICE([---])
 ])
 AM_CONDITIONAL([HAVE_CXX11], [test x$HAVE_CXX11 = x1])
@@ -90,7 +90,7 @@ LIBXLS_LIBS="$LTLIBICONV $LIBS"
 
 AC_SUBST(LIBXLS_LIBS)
 
-AC_CONFIG_FILES([Makefile libxls.pc])
+AC_CONFIG_FILES([Makefile libxls.pc libxls-cpp.pc])
 AC_OUTPUT
 
 AC_MSG_NOTICE([---])

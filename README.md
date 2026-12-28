@@ -108,6 +108,15 @@ If you've cloned the git repository, you'll need to run this first:
 That will generate all the supporting files. It assumes autotools is already
 installed on the system (and also expects Autoconf Archive to be present).
 
+With a C++11 compiler, `make install` also installs the C++ wrapper. Include
+`<libxls/XlsReader.h>` to use `xls::WorkBook` and link with `libxlsreader_cpp`:
+
+```
+c++ -std=c++11 reader.cpp $(pkg-config --cflags --libs libxls-cpp) -o reader
+```
+
+The C library and its `libxls` pkg-config module do not require C++.
+
 Language bindings
 ---
 
