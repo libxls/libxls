@@ -431,11 +431,23 @@ static xls_error_t xls_addRow(xlsWorkSheet* pWS,ROW* row)
     return LIBXLS_OK;
 }
 
+/* The dense row x column table is sized purely by the largest row and
+ * column indices seen in ROW/cell records, so a single ROW record can
+ * claim the full 65536 x 256 BIFF grid and force ~640 MiB of cell
+ * allocation and initialization from a few dozen input bytes.  Bound
+ * the table the same way ole2 and summary-stream allocations are
+ * bounded elsewhere in this file. */
+#define XLS_MAX_TABLE_BYTES (64 * 1024 * 1024)
+
 static xls_error_t xls_makeTable(xlsWorkSheet* pWS)
 {
     DWORD i,t;
     struct st_row_data* tmp;
     verbose ("xls_makeTable");
+
+    if ((size_t)(pWS->rows.lastrow + 1) * (pWS->rows.lastcol + 1) >
+        XLS_MAX_TABLE_BYTES / sizeof(struct st_cell_data))
+        return LIBXLS_ERROR_MALLOC;
 
     if ((pWS->rows.row = calloc((pWS->rows.lastrow+1),sizeof(struct st_row_data))) == NULL)
         return LIBXLS_ERROR_MALLOC;
